@@ -1,0 +1,65 @@
+================================================================================
+  HƯỚNG DẪN TỰ THÊM VÀ QUẢN LÝ FILE VIDEO NỀN & NHẠC NỀN CỤC BỘ (LOCAL ASSETS)
+================================================================================
+
+Chào bạn! Ứng dụng FOCUSFLOW hỗ trợ phát trực tiếp video nền (.mp4) và nhạc nền (.mp3) 
+từ máy tính cá nhân của bạn thông qua thư mục `assets/`.
+
+Dưới đây là các bước hướng dẫn chi tiết để bạn tự copy và thiết lập file:
+
+--------------------------------------------------------------------------------
+BƯỚC 1: CHUẨN BỊ FILE MEDIA
+--------------------------------------------------------------------------------
+1. File Video nền:
+   - Định dạng: `.mp4` (chuẩn H.264 / AAC để mọi trình duyệt đều xem mượt mà).
+   - Khuyến nghị: Độ phân giải 720p hoặc 1080p (dung lượng từ 5MB - 30MB) để ứng dụng
+     khởi động tức thì và không làm giật lag máy tính.
+   - Thể loại gợi ý: Video Lofi Chill room, mưa rơi cửa sổ, hoàng hôn, anime lofi study...
+
+2. File Nhạc nền:
+   - Định dạng: `.mp3` (bitrate 128kbps - 320kbps).
+   - Thể loại gợi ý: Nhạc Lofi Hip-hop không lời, tiếng mưa rào (white noise), sóng biển, 
+     quán cà phê hoặc sóng âm Alpha 432Hz kích thích tập trung sâu.
+
+--------------------------------------------------------------------------------
+BƯỚC 2: ĐỔI TÊN FILE CHÍNH XÁC THEO QUY ƯỚC MÃ NGUỒN
+--------------------------------------------------------------------------------
+Để hệ thống tự động nhận diện đúng file của bạn, hãy đổi tên file như sau:
+   - File video: đổi tên chính xác thành:  video_nen.mp4
+   - File nhạc:  đổi tên chính xác thành:  nhac_nen.mp3
+
+* Lưu ý quan trọng:
+  - Viết thường hoàn toàn, không dấu, dùng dấu gạch dưới `_`.
+  - Kiểm tra xem đuôi mở rộng có bị trùng không (ví dụ: tránh bị `video_nen.mp4.mp4`).
+
+--------------------------------------------------------------------------------
+BƯỚC 3: COPY FILE VÀO THƯ MỤC ASSETS
+--------------------------------------------------------------------------------
+1. Mở thư mục dự án của bạn trên máy tính.
+2. Tìm đến thư mục `assets/` (hoặc thư mục `public/assets/` nếu dùng cấu trúc tĩnh).
+3. Dán (Paste) 2 file đã đổi tên vào đây:
+   - `assets/video_nen.mp4`
+   - `assets/nhac_nen.mp3`
+
+--------------------------------------------------------------------------------
+BƯỚC 4: SỬ DỤNG TRÊN ỨNG DỤNG
+--------------------------------------------------------------------------------
+1. Mở ứng dụng trên trình duyệt web.
+2. Tại khu vực "Không Gian Chill & Nhạc" (góc phải màn hình), nhấn vào nút "Tùy biến".
+3. Chọn nguồn:
+   - Nguồn nhạc: Chọn "File cục bộ (nhac_nen.mp3)"
+   - Nguồn video: Chọn "File cục bộ (video_nen.mp4)"
+4. Bật công tắc "Video Nền" và nhấn nút "Bật nhạc" để tận hưởng không gian học tập chill!
+
+--------------------------------------------------------------------------------
+CƠ CHẾ XỬ LÝ LỖI DỰ PHÒNG (FALLBACK KHI XEM PREVIEW ONLINE)
+--------------------------------------------------------------------------------
+- Khi chạy bản Preview trên môi trường Cloud (chưa có file local trong máy chủ), hệ thống 
+  sẽ tự động bắt lỗi `onError`:
+  + Video: Tự động chuyển mượt mà sang video Lofi Chill dự phòng online chất lượng cao 
+    kết hợp nền tối Bento `#0a0a0c` sang trọng, đảm bảo không bao giờ bị màn hình đen/trống trơn.
+  + Audio: Tự động chuyển sang luồng Lofi Beats online miễn phí.
+- Bạn hoàn toàn yên tâm trải nghiệm ngay cả khi chưa copy file local!
+
+Chúc bạn có những giờ phút học tập và làm việc thật tập trung và hiệu quả! 🎯✨
+================================================================================

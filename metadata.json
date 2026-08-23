@@ -1,0 +1,6 @@
+{
+  "name": "Pomodoro Gamified Focus Hub",
+  "description": "Ứng dụng quản lý thời gian Pomodoro kết hợp mô hình Hook Model, Gamification, Vòng quay Gacha và không gian Chill Dark Mode.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
