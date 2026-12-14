@@ -1,3 +1,4 @@
+import { Dialog } from './Dialog';
 import React, { useState, useEffect, useRef } from 'react';
 import { Coffee, BookOpen, X, Play, Pause, RotateCcw, Check } from 'lucide-react';
 import { GachaReward } from '../types';
@@ -61,7 +62,7 @@ export const RewardBreakTimerModal: React.FC<RewardBreakTimerModalProps> = ({
   const progressPercent = ((totalSeconds - remainingSeconds) / totalSeconds) * 100;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-200">
+    <Dialog title="Thời gian nghỉ" onClose={onClose}>
       <div className="relative w-full max-w-md bg-[#111118] border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl flex flex-col items-center text-center">
         <button
           onClick={() => {
@@ -137,6 +138,6 @@ export const RewardBreakTimerModal: React.FC<RewardBreakTimerModalProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 };

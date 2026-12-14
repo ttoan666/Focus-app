@@ -5,6 +5,8 @@
  */
 
 class SoundController {
+  enabled = true;
+  softChime = false;
   private ctx: AudioContext | null = null;
 
   private getContext(): AudioContext {
@@ -13,13 +15,14 @@ class SoundController {
       this.ctx = new AudioContextClass();
     }
     if (this.ctx.state === 'suspended') {
-      this.ctx.resume();
+      void this.ctx.resume().catch(() => {});
     }
     return this.ctx;
   }
 
   // Âm thanh click nhẹ khi bấm nút
   playClick() {
+    if (!this.enabled) return;
     try {
       const ctx = this.getContext();
       const osc = ctx.createOscillator();
@@ -44,6 +47,7 @@ class SoundController {
 
   // Tiếng tích tắc khi vòng quay Gacha quay qua từng ô
   playTick() {
+    if (!this.enabled) return;
     try {
       const ctx = this.getContext();
       const osc = ctx.createOscillator();
@@ -65,13 +69,14 @@ class SoundController {
   }
 
   // Tiếng chuông Zen (Gong) báo hết 20 phút Pomodoro
-  playPomodoroComplete() {
+  playPomodoroComplete(useSoftChime = this.softChime) {
+    if (!this.enabled) return;
     try {
       const ctx = this.getContext();
       const now = ctx.currentTime;
 
       // Hợp âm Zen F# Major / Chuông ngân thư giãn
-      const freqs = [587.33, 880, 1174.66, 1760]; // D5, A5, D6, A6
+      const freqs = useSoftChime ? [587.33] : [587.33, 880, 1174.66, 1760]; // D5, A5, D6, A6
 
       freqs.forEach((freq, idx) => {
         const osc = ctx.createOscillator();
@@ -81,7 +86,7 @@ class SoundController {
         osc.frequency.setValueAtTime(freq, now + idx * 0.1);
 
         const startTime = now + idx * 0.1;
-        gain.gain.setValueAtTime(0.25, startTime);
+        gain.gain.setValueAtTime(useSoftChime ? 0.1 : 0.25, startTime);
         gain.gain.exponentialRampToValueAtTime(0.001, startTime + 2.8);
 
         osc.connect(gain);
@@ -97,6 +102,7 @@ class SoundController {
 
   // Âm thanh chúc mừng khi trúng thưởng Gacha
   playWinFanfare() {
+    if (!this.enabled) return;
     try {
       const ctx = this.getContext();
       const now = ctx.currentTime;
@@ -126,6 +132,7 @@ class SoundController {
 
   // Âm thanh khi hoàn thành task
   playTaskComplete() {
+    if (!this.enabled) return;
     try {
       const ctx = this.getContext();
       const osc = ctx.createOscillator();
@@ -149,6 +156,7 @@ class SoundController {
   }
   // Âm thanh khi nhận Xu (Coin pickup chime)
   playCoin() {
+    if (!this.enabled) return;
     try {
       const ctx = this.getContext();
       const now = ctx.currentTime;
@@ -174,6 +182,7 @@ class SoundController {
 
   // Âm thanh khi mua hoặc kích hoạt Đóng băng chuỗi (Frost Freeze Chime)
   playFreezeBuy() {
+    if (!this.enabled) return;
     try {
       const ctx = this.getContext();
       const now = ctx.currentTime;
@@ -203,6 +212,7 @@ class SoundController {
 
   // Âm thanh hoành tráng khi trúng thưởng Epic (Mảnh Ghép Kỳ Diệu)
   playEpicFanfare() {
+    if (!this.enabled) return;
     try {
       const ctx = this.getContext();
       const now = ctx.currentTime;

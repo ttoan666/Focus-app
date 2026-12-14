@@ -1,3 +1,4 @@
+import { Dialog } from './Dialog';
 import React, { useState } from 'react';
 import {
   X,
@@ -25,7 +26,6 @@ import {
   GachaReward,
   GachaRewardType,
   DEFAULT_POMODORO_SETTINGS,
-  ChillMediaSettings,
 } from '../types';
 import {
   DEFAULT_GACHA_REWARDS,
@@ -41,8 +41,10 @@ interface SettingsModalProps {
   onUpdatePomodoroSettings: (settings: PomodoroSettings) => void;
   gachaRewards: GachaReward[];
   onUpdateGachaRewards: (rewards: GachaReward[]) => void;
-  chillSettings: ChillMediaSettings;
-  onUpdateChillSettings: (settings: Partial<ChillMediaSettings>) => void;
+  autoZen: boolean;
+  onAutoZen: (value: boolean) => void;
+  effects: boolean;
+  onEffects: (value: boolean) => void;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -52,8 +54,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onUpdatePomodoroSettings,
   gachaRewards,
   onUpdateGachaRewards,
-  chillSettings,
-  onUpdateChillSettings,
+  autoZen, onAutoZen, effects, onEffects,
 }) => {
   const [activeTab, setActiveTab] = useState<'pomodoro' | 'rewards' | 'assets'>('pomodoro');
 
@@ -244,7 +245,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+    <Dialog title="Cài đặt" onClose={onClose}>
       <div className="relative w-full max-w-2xl bg-[#111118] border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl overflow-hidden max-h-[92vh] flex flex-col">
         {/* Ambient Glow */}
         <div className="absolute -top-32 -left-32 w-64 h-64 bg-orange-500/10 rounded-full blur-3xl pointer-events-none" />
@@ -253,6 +254,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Close Button */}
         <button
           id="settings-close-btn"
+          aria-label="Đóng cài đặt"
           onClick={() => {
             soundManager.playClick();
             onClose();
@@ -324,13 +326,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             }`}
           >
             <FileText className="w-3.5 h-3.5" />
-            <span>Hướng Dẫn & Assets</span>
+            <span>Media & Phím tắt</span>
           </button>
         </div>
 
         {/* Floating Success Notification */}
         {saveSuccessMsg && (
-          <div className="mb-4 p-3 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs flex items-center gap-2 animate-in fade-in slide-in-from-top-2 duration-200 z-10">
+          <div role="status" className="mb-4 p-3 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs flex items-center gap-2 animate-in fade-in slide-in-from-top-2 duration-200 z-10">
             <CheckCircle2 className="w-4 h-4 shrink-0" />
             <span className="font-medium">{saveSuccessMsg}</span>
           </div>
@@ -343,6 +345,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               ================================================================ */}
           {activeTab === 'pomodoro' && (
             <div className="space-y-6">
+              <fieldset className="space-y-3 rounded-2xl border border-slate-700 p-4 text-sm">
+                <label className="block"><input type="checkbox" checked={autoZen} onChange={e => onAutoZen(e.target.checked)} /> Tự bật Zen khi bắt đầu học</label>
+                <label className="block"><input type="checkbox" checked={effects} onChange={e => onEffects(e.target.checked)} /> Âm thanh thao tác và báo hết phiên</label>
+              </fieldset>
               {/* Focus Time Card */}
               <div className="p-5 rounded-3xl bg-[#16161e] border border-slate-800 shadow-sm space-y-4">
                 <div className="flex items-center justify-between">
@@ -807,63 +813,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               TAB 3: HƯỚNG DẪN & QUẢN LÝ ASSETS (NHẠC & VIDEO)
               ================================================================ */}
           {activeTab === 'assets' && (
-            <div className="space-y-5 text-xs text-slate-300">
-              {/* Status Box */}
-              <div className="p-4 rounded-3xl bg-[#16161e] border border-slate-800 space-y-3">
-                <h4 className="font-bold text-sm text-white flex items-center gap-2">
-                  <Video className="w-4 h-4 text-orange-400" />
-                  Trạng Thái Media & Chế Độ Dự Phòng (Preview Fallback)
-                </h4>
-                <p className="text-[11px] text-slate-400 leading-relaxed">
-                  Khi chạy trên trình duyệt web chưa có file local, hệ thống đã cài đặt cơ chế tự bắt lỗi <code className="text-orange-300 bg-[#111118] px-1 py-0.5 rounded">onError</code>. 
-                  Nếu không tìm thấy <code className="text-orange-300 bg-[#111118] px-1 py-0.5 rounded">assets/video_nen.mp4</code>, ứng dụng sẽ tự động chuyển sang video Lofi Chill online chất lượng cao hoặc phông nền tối Bento, đảm bảo không bao giờ bị màn hình đen.
-                </p>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  <div className="p-3 rounded-2xl bg-[#111118] border border-slate-800 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Music className="w-4 h-4 text-emerald-400" />
-                      <span className="font-semibold text-xs">File nhạc cục bộ:</span>
-                    </div>
-                    <span className="text-[11px] font-mono text-slate-400">assets/nhac_nen.mp3</span>
-                  </div>
-
-                  <div className="p-3 rounded-2xl bg-[#111118] border border-slate-800 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <Video className="w-4 h-4 text-blue-400" />
-                      <span className="font-semibold text-xs">File video cục bộ:</span>
-                    </div>
-                    <span className="text-[11px] font-mono text-slate-400">assets/video_nen.mp4</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Instructions Guide */}
-              <div className="p-5 rounded-3xl bg-[#16161e] border border-slate-800 space-y-3.5">
-                <h4 className="font-bold text-sm text-white flex items-center gap-2">
-                  <FileText className="w-4 h-4 text-blue-400" />
-                  Hướng Dẫn Tự Copy File Vào Thư Mục (huong_dan.txt)
-                </h4>
-
-                <ol className="list-decimal list-inside space-y-2 text-slate-300 text-xs leading-relaxed">
-                  <li>
-                    <strong className="text-white">Chuẩn bị file:</strong> 1 file video <code className="text-orange-400">.mp4</code> (720p hoặc 1080p) và 1 file nhạc <code className="text-emerald-400">.mp3</code> (Lofi/Mưa/Ambient).
-                  </li>
-                  <li>
-                    <strong className="text-white">Đổi tên file chuẩn:</strong> Đổi tên chính xác thành:
-                    <div className="mt-1 ml-4 space-y-1 font-mono text-[11px] text-orange-300">
-                      <div>• video_nen.mp4</div>
-                      <div>• nhac_nen.mp3</div>
-                    </div>
-                  </li>
-                  <li>
-                    <strong className="text-white">Thả vào thư mục:</strong> Copy 2 file trên vào thư mục <code className="text-purple-400">assets/</code> của dự án.
-                  </li>
-                  <li>
-                    <strong className="text-white">Thưởng thức:</strong> Mở bảng &quot;Không Gian Chill & Nhạc&quot; ở cột phải, chọn nguồn &quot;File cục bộ&quot; và bật Video / Nhạc.
-                  </li>
-                </ol>
-              </div>
+            <div className="space-y-4 text-sm text-slate-300">
+              <p>Mở Không gian học → Thư viện media để chọn file từ Finder, kéo thả hoặc nhập URL. Khi video lỗi, app dùng nền tĩnh và giữ lựa chọn của bạn.</p>
+              <ul className="space-y-2">
+                <li><kbd>⌘⇧F</kbd> · Bật/tắt Zen</li>
+                <li><kbd>⌘↵</kbd> · Bắt đầu/tạm dừng</li>
+                <li><kbd>⌘N</kbd> · Thêm task</li>
+                <li><kbd>Esc</kbd> · Đóng hộp thoại hoặc thoát Zen</li>
+              </ul>
             </div>
           )}
         </div>
@@ -882,6 +839,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 };

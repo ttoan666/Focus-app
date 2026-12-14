@@ -1,29 +1,23 @@
-/**
- * ============================================================================
- * ỨNG DỤNG QUẢN LÝ THỜI GIAN HỌC TẬP GAMIFIED POMODORO + HOOK MODEL
- * Giao diện Dark Mode macOS / Ban Đêm Lấp Lánh, Quản lý Task, Bộ đếm linh hoạt,
- * Vòng quay may mắn Gacha, Cơ chế Streak FOMO, Cửa hàng Xu & Nhật ký Heatmap.
- * ============================================================================
- */
-
-import React, { useState, useEffect, useCallback } from 'react';
-import { Task, StreakData, ChillMediaSettings, GachaReward, PomodoroSettings, DEFAULT_POMODORO_SETTINGS } from './types';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ChillMediaSettings, FocusSession, GachaReward, PomodoroSettings, StreakData, Task, DEFAULT_POMODORO_SETTINGS } from './types';
 import { MacHeader } from './components/MacHeader';
 import { PomodoroTimer } from './components/PomodoroTimer';
 import { TaskList } from './components/TaskList';
 import { ChillZoneControls } from './components/ChillZoneControls';
 import { GachaWheelModal } from './components/GachaWheel';
-import { GamificationStatsModal } from './components/GamificationStatsModal';
 import { RewardBreakTimerModal } from './components/RewardBreakTimer';
 import { SettingsModal } from './components/SettingsModal';
 import { ShopModal } from './components/ShopModal';
+import { GamificationStatsModal } from './components/GamificationStatsModal';
 import { InventoryModal } from './components/InventoryModal';
-import { JourneyHeatmap } from './components/JourneyHeatmap';
-import { loadStreakData, saveStreakData, processCompletedPomodoro, getTodayDateString } from './utils/streak';
-import { loadGachaRewards, saveGachaRewards } from './utils/gacha';
+import { BackgroundMedia } from './components/BackgroundMedia';
+import { ProgressPanel } from './components/ProgressPanel';
+import { Dialog } from './components/Dialog';
+import { calculateLevel, loadStreakData, saveStreakData, getTodayDateString } from './utils/streak';
+import { calculateGachaReward, loadGachaRewards, saveGachaRewards } from './utils/gacha';
 import { addGiftTicketToInventory } from './utils/inventory';
+import { completeFocus, questComplete } from './utils/progression';
 import { soundManager } from './utils/audio';
-import { ShoppingBag, Sparkles, Snowflake, ShieldCheck, Package } from 'lucide-react';
 
 const TASKS_STORAGE_KEY = 'pomodoro_gamified_tasks_v1';
 const CHILL_STORAGE_KEY = 'pomodoro_gamified_chill_v1';
@@ -61,7 +55,7 @@ export default function App() {
   });
 
   // Task đang được chọn làm mục tiêu trong phiên Pomodoro hiện tại
-  const [activeTaskId, setActiveTaskId] = useState<string | null>('1');
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(() => tasks.find(task => !task.completed)?.id ?? null);
 
   // 2. Quản lý dữ liệu Streak & Gamification (Xu, Level, Băng Bảo Vệ, Mảnh Ghép, Heatmap)
   const [streakData, setStreakData] = useState<StreakData>(() => loadStreakData());
@@ -70,7 +64,7 @@ export default function App() {
   const [pomodoroSettings, setPomodoroSettings] = useState<PomodoroSettings>(() => {
     try {
       const saved = localStorage.getItem(POMODORO_SETTINGS_STORAGE_KEY);
-      if (saved) return JSON.parse(saved);
+      if (saved) return { ...DEFAULT_POMODORO_SETTINGS, ...JSON.parse(saved) };
     } catch {
       // fallback
     }
@@ -89,507 +83,286 @@ export default function App() {
       // fallback
     }
     return {
+      sceneId: 'minimal',
       videoUrl: '/video_default.mp4',
       audioUrl: '/music_default.mp3',
       isAudioPlaying: false,
       volume: 0.5,
       ambientType: 'lofi',
       videoPreset: 'lofi_room',
-      isVideoEnabled: true,
+      isVideoEnabled: false,
       videoOpacity: 0.8,
     };
   });
 
-  // Trạng thái hiển thị các Modal
-  const [isGachaOpen, setIsGachaOpen] = useState<boolean>(false);
-  const [isStatsOpen, setIsStatsOpen] = useState<boolean>(false);
-  const [isShopOpen, setIsShopOpen] = useState<boolean>(false);
-  const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
-  const [isInventoryOpen, setIsInventoryOpen] = useState<boolean>(false);
+  const [modal, setModal] = useState<'rewards' | 'gacha' | 'shop' | 'settings' | 'inventory' | 'progress' | 'profile' | null>(null);
   const [activeReward, setActiveReward] = useState<GachaReward | null>(null);
+  const [summary, setSummary] = useState<{ minutes: number; xp: number; coins: number; milestone: number } | null>(null);
+  const [breakRequest, setBreakRequest] = useState(0);
+  const [zen, setZen] = useState(false);
+  const [isFocusRunning, setIsFocusRunning] = useState(false);
+  const [autoZen, setAutoZen] = useState(() => pomodoroSettings.autoZen ?? false);
+  const [effects, setEffects] = useState(() => localStorage.getItem('tfocus_sound_effects') !== 'off');
+  const [audioPlaying, setAudioPlaying] = useState(false);
+  const [mediaRetry, setMediaRetry] = useState(0);
+  const [storageError, setStorageError] = useState(false);
+  const [freezeNotice, setFreezeNotice] = useState(() => streakData.lastFreezeUsedDate === getTodayDateString());
+  const [today, setToday] = useState(getTodayDateString);
+  const ledger = useRef(streakData);
+  const pendingCompletion = useRef<FocusSession | null>(null);
 
-  // Thông báo cứu chuỗi tự động khi khởi động
-  const [freezeNotice, setFreezeNotice] = useState<string | null>(() => {
-    if (streakData.lastFreezeUsedDate === getTodayDateString()) {
-      return '🛡️ Băng Bảo Vệ Chuỗi đã tự động kích hoạt bảo toàn Streak của bạn!';
+  const commit = useCallback((data: typeof streakData) => {
+    if (!saveStreakData(data)) {
+      setStorageError(true);
+      return false;
     }
-    return null;
-  });
+    ledger.current = data;
+    setStreakData(data);
+    setStorageError(false);
+    return true;
+  }, []);
 
-  // Trạng thái chế độ tập trung chuyên sâu (ẩn nút thừa để chống xao nhãng)
-  const [isFocusRunning, setIsFocusRunning] = useState<boolean>(false);
-  const [isFocusModeManual, setIsFocusModeManual] = useState<boolean>(false);
+  useEffect(() => {
+    function updateDay() { setToday(getTodayDateString()); }
+    const id = window.setInterval(updateDay, 30_000);
+    window.addEventListener('focus', updateDay);
+    return () => { clearInterval(id); window.removeEventListener('focus', updateDay); };
+  }, []);
 
-  // Lưu Tasks vào LocalStorage mỗi khi có thay đổi
+  useEffect(() => {
+    soundManager.enabled = effects;
+    soundManager.softChime = streakData.equippedCosmetics?.sound === 'soft-chime';
+    localStorage.setItem('tfocus_sound_effects', effects ? 'on' : 'off');
+  }, [effects, streakData.equippedCosmetics?.sound]);
+
   useEffect(() => {
     try {
       localStorage.setItem(TASKS_STORAGE_KEY, JSON.stringify(tasks));
-    } catch (err) {
-      console.error('Lỗi khi lưu Tasks vào LocalStorage:', err);
+    } catch {
+      setStorageError(true);
     }
   }, [tasks]);
-
-  // Lưu PomodoroSettings vào LocalStorage mỗi khi thay đổi
   useEffect(() => {
     try {
-      localStorage.setItem(POMODORO_SETTINGS_STORAGE_KEY, JSON.stringify(pomodoroSettings));
-    } catch (err) {
-      console.error('Lỗi khi lưu PomodoroSettings vào LocalStorage:', err);
+      localStorage.setItem(POMODORO_SETTINGS_STORAGE_KEY, JSON.stringify({ ...pomodoroSettings, autoZen }));
+    } catch {
+      setStorageError(true);
     }
-  }, [pomodoroSettings]);
-
-  // Lưu ChillSettings vào LocalStorage mỗi khi thay đổi
+  }, [pomodoroSettings, autoZen]);
   useEffect(() => {
     try {
       localStorage.setItem(CHILL_STORAGE_KEY, JSON.stringify(chillSettings));
-    } catch (err) {
-      console.error('Lỗi khi lưu ChillSettings vào LocalStorage:', err);
+    } catch {
+      setStorageError(true);
     }
   }, [chillSettings]);
 
-  // ==========================================
-  // XỬ LÝ TO-DO LIST (QUẢN LÝ TASK)
-  // ==========================================
-  const handleAddTask = useCallback((text: string, priority: 'low' | 'medium' | 'high' = 'medium') => {
-    const newTask: Task = {
-      id: Date.now().toString(),
-      text,
-      completed: false,
-      createdAt: Date.now(),
-      priority,
-      estimatedPomodoros: 1,
-      completedPomodoros: 0,
-    };
-    // Luôn thêm nhiệm vụ mới vào cuối danh sách [...prev, newTask]
-    setTasks((prev) => [...prev, newTask]);
-    setActiveTaskId((prevId) => prevId || newTask.id);
-  }, []);
+  // Reconcile writes after restart if the app closed between recording a session and saving its task.
+  useEffect(() => {
+    const sessionsByTask = new Map<string, string[]>();
+    for (const session of streakData.sessions ?? []) {
+      if (!session.taskId) continue;
+      const ids = sessionsByTask.get(session.taskId) ?? [];
+      ids.push(session.id);
+      sessionsByTask.set(session.taskId, ids);
+    }
+    if (!sessionsByTask.size) return;
+    setTasks(current => current.map(task => {
+      const applied = new Set(task.appliedSessionIds ?? []);
+      const missing = sessionsByTask.get(task.id)?.filter(id => !applied.has(id)) ?? [];
+      return missing.length ? {
+        ...task,
+        completedPomodoros: (task.completedPomodoros ?? 0) + missing.length,
+        appliedSessionIds: [...applied, ...missing],
+      } : task;
+    }));
+  }, [streakData.sessions]);
 
-  const handleToggleTask = useCallback((id: string) => {
-    setTasks((prev) =>
-      prev.map((task) =>
-        task.id === id ? { ...task, completed: !task.completed } : task
-      )
-    );
-  }, []);
+  const complete = useCallback((session: FocusSession) => {
+    const result = completeFocus(ledger.current, session);
+    if (!result) return;
+    if (!commit(result.updatedData)) {
+      pendingCompletion.current = session;
+      return;
+    }
+    pendingCompletion.current = null;
+    setSummary({ minutes: session.minutes, xp: result.xpEarned, coins: result.coinsEarned, milestone: result.milestone?.coins ?? 0 });
+  }, [commit]);
 
-  const handleDeleteTask = useCallback((id: string) => {
-    setTasks((prev) => prev.filter((task) => task.id !== id));
-    setActiveTaskId((prevId) => (prevId === id ? null : prevId));
-  }, []);
+  const startFocus = () => {
+    setSummary(null);
+    if (autoZen) setZen(true);
+  };
 
-  const handleReorderTasks = useCallback((newTasks: Task[]) => {
-    setTasks(newTasks);
-  }, []);
+  const cancelFocus = useCallback(() => {
+    const data = ledger.current;
+    if (data.combo?.count) commit({ ...data, combo: undefined });
+  }, [commit]);
 
-  // ==========================================
-  // XỬ LÝ HOÀN THÀNH PHIÊN POMODORO (20 PHÚT)
-  // ==========================================
-  const handleCompletePomodoro = useCallback(() => {
-    // 1. Cập nhật chuỗi Streak, CỘNG +10 XU, +100 XP, +1 Vé Gacha và ghi nhận dailyHistory
-    setStreakData((prev) => processCompletedPomodoro(prev).updatedData);
+  const openPack = () => {
+    const data = ledger.current;
+    if (data.pendingPack) return true;
+    if (data.gachaTickets < 1) return false;
+    const { reward } = calculateGachaReward(gachaRewards);
+    return commit({ ...data, gachaTickets: data.gachaTickets - 1, pendingPack: { id: crypto.randomUUID(), reward } });
+  };
 
-    // 2. Nếu đang chọn một task cụ thể, cộng số Pomodoro đã hoàn thành cho task đó
-    setTasks((prev) => {
-      return prev.map((t) =>
-        t.id === activeTaskId
-          ? { ...t, completedPomodoros: t.completedPomodoros + 1 }
-          : t
-      );
-    });
-
-    // 3. Tự động mở Vòng quay may mắn Gacha theo đúng yêu cầu Hook Model
-    setTimeout(() => {
-      setIsGachaOpen(true);
-    }, 600);
-  }, [activeTaskId]);
-
-  // ==========================================
-  // XỬ LÝ VÉ QUAY GACHA & NHẬN PHẦN THƯỞNG
-  // ==========================================
-  const handleUseTicket = useCallback((): boolean => {
-    let success = false;
-    setStreakData((prev) => {
-      if (prev.gachaTickets <= 0) {
-        success = false;
-        return prev;
-      }
-      const updated: StreakData = {
-        ...prev,
-        gachaTickets: prev.gachaTickets - 1,
-      };
-      saveStreakData(updated);
-      success = true;
-      return updated;
-    });
-    return success;
-  }, []);
-
-  const handleRewardReceived = useCallback((reward: GachaReward) => {
-    // Nếu trúng GiftTicket (Vé Quà Tặng), tự động lưu trữ vào Kho Đồ (Inventory)
-    if (reward.type === 'GiftTicket' || (reward.type as string) === 'gift_ticket') {
-      addGiftTicketToInventory({
-        nameOnUI: reward.label,
-        description: reward.description || 'Vé Quà Tặng nhận từ Vòng Quay Gacha',
+  const claimPack = () => {
+    const data = ledger.current;
+    if (!data.pendingPack) return;
+    const { id, reward } = data.pendingPack;
+    if (reward.type === 'GiftTicket' || reward.type === 'gift_ticket') {
+      const giftId = 'gacha_' + id;
+      const inventory = addGiftTicketToInventory({
+        id: giftId,
+        nameOnUI: reward.giftTicket?.nameOnUI || reward.label,
+        description: reward.giftTicket?.description || reward.description,
+        code: reward.giftTicket?.code,
       });
+      if (!inventory.some(item => item.id === giftId)) { setStorageError(true); return; }
     }
-
-    setStreakData((prev) => {
-      let updatedCoins = prev.coins;
-      let updatedXp = prev.xp;
-
-      // Nếu trúng thưởng có bonus xu / bonus xp (như Epic Kho Báu Kỷ Luật)
-      if (reward.bonusCoins) {
-        updatedCoins = (updatedCoins || 0) + reward.bonusCoins;
-      }
-      if (reward.bonusXp) {
-        updatedXp = (updatedXp || 0) + reward.bonusXp;
-      }
-
-      // Lưu lịch sử quay
-      const updated: StreakData = {
-        ...prev,
-        coins: updatedCoins,
-        xp: updatedXp,
-        spinHistory: [
-          { rewardLabel: reward.label, rarity: reward.rarity, timestamp: Date.now() },
-          ...(prev.spinHistory || []),
-        ].slice(0, 30),
-      };
-      saveStreakData(updated);
-      return updated;
+    const xp = data.xp + (reward.bonusXp ?? 0);
+    const saved = commit({
+      ...data, pendingPack: undefined, xp, level: calculateLevel(xp).level,
+      coins: data.coins + (reward.bonusCoins ?? 0),
+      spinHistory: [{ rewardLabel: reward.label, rarity: reward.rarity, timestamp: Date.now() }, ...data.spinHistory].slice(0, 30),
     });
+    if (!saved) return;
+    setModal(null);
+    if (reward.type === 'break' || reward.type === 'reading') setActiveReward(reward);
+  };
 
-    // Nếu là phần thưởng nghỉ 5p hoặc đọc sách 10p -> kích hoạt bộ đếm thời gian nghỉ
-    if (reward.type === 'break' || reward.type === 'reading') {
-      setActiveReward(reward);
+  const selectQuest = (goal: 'sessions' | 'task', taskId?: string) => {
+    const data = ledger.current;
+    const date = getTodayDateString();
+    if (data.quest?.date !== date) commit({ ...data, quest: { date, goal, taskId } });
+  };
+
+  const claimQuest = () => {
+    const data = ledger.current;
+    if (data.quest && questComplete(data, tasks)) {
+      commit({ ...data, coins: data.coins + 15, quest: { ...data.quest, claimed: true } });
     }
-  }, []);
+  };
 
-  const activeTask = tasks.find((t) => t.id === activeTaskId) || null;
-  const isImmersive = isFocusRunning || isFocusModeManual;
+  const updateChill = (value: Partial<ChillMediaSettings>) => setChillSettings(current => ({ ...current, ...value }));
+  const toggleAudio = () => {
+    if (chillSettings.isAudioPlaying && !audioPlaying) setMediaRetry(value => value + 1);
+    else updateChill({ isAudioPlaying: !chillSettings.isAudioPlaying });
+  };
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      const element = event.target instanceof HTMLElement ? event.target : null;
+      if (event.defaultPrevented || event.repeat || document.querySelector('dialog[open]')) return;
+      if (event.key === 'Escape' && zen) { setZen(false); return; }
+      if (!event.metaKey || event.altKey || event.ctrlKey || element?.closest('input, textarea, select, [contenteditable]')) return;
+      if (event.shiftKey && event.key.toLowerCase() === 'f') {
+        event.preventDefault();
+        setZen(value => !value);
+      } else if (event.key === 'Enter') {
+        event.preventDefault();
+        document.getElementById('pomodoro-toggle-btn')?.click();
+      } else if (event.key.toLowerCase() === 'n') {
+        event.preventDefault();
+        setZen(false);
+        requestAnimationFrame(() => document.getElementById('task-entry')?.focus());
+      }
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [zen]);
+
+  const closeModal = () => setModal(null);
+  const activeTask = tasks.find(task => task.id === activeTaskId && !task.completed) ?? null;
+  const panelButton = 'rounded-lg border border-slate-600 px-3 py-2 text-sm text-slate-100 hover:bg-slate-800';
 
   return (
-    <div className="relative min-h-screen text-slate-200 flex flex-col font-sans selection:bg-orange-500 selection:text-white overflow-x-hidden select-none bg-[#0a0a0c]">
-      {/* 
-        ========================================================================
-        BENTO GRID AMBIENT BACKGROUND GLOWS
-        ========================================================================
-      */}
-      <div className="absolute -top-40 -left-40 w-96 h-96 bg-orange-600/10 rounded-full blur-[100px] pointer-events-none" />
-      <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-blue-600/10 rounded-full blur-[100px] pointer-events-none" />
-
-      {/* THẺ <video> NỀN LOOP AUTOPLAY MUTED */}
-      {chillSettings.isVideoEnabled && (
-        <div
-          className="fixed inset-0 z-0 pointer-events-none overflow-hidden transition-opacity duration-300"
-          style={{ opacity: Math.min(Math.max(chillSettings.videoOpacity ?? 0.8, 0), 1.0) }}
-        >
-          <video
-            src={chillSettings.videoUrl || '/video_default.mp4'}
-            autoPlay
-            loop
-            muted
-            playsInline
-            onError={() => {
-              console.warn('Không tìm thấy file video local. Chuyển sang video nền online...');
-              const fallbackOnlineVideo = 'https://assets.mixkit.co/videos/preview/mixkit-girl-studying-with-headphones-at-night-42867-large.mp4';
-              if (chillSettings.videoUrl !== fallbackOnlineVideo) {
-                setChillSettings((prev) => ({ ...prev, videoUrl: fallbackOnlineVideo }));
-              }
-            }}
-            className="w-full h-full object-cover scale-105 filter blur-[0.5px]"
-          />
-          <div className="absolute inset-0 backdrop-blur-[2px] bg-[#0a0a0c]/75" />
-        </div>
-      )}
-
-      {/* Bento Navigation Header */}
-      <MacHeader
-        streakData={streakData}
-        chillSettings={chillSettings}
-        onToggleAudio={() =>
-          setChillSettings((prev) => ({
-            ...prev,
-            isAudioPlaying: !prev.isAudioPlaying,
-          }))
+    <div
+      onClickCapture={event => {
+        if (event.target instanceof Element) {
+          const button = event.target.closest('button');
+          if (button instanceof HTMLButtonElement && !button.disabled) button.focus({ preventScroll: true });
         }
-        onOpenGacha={() => setIsGachaOpen(true)}
-        onOpenStats={() => setIsStatsOpen(true)}
-        onOpenShop={() => setIsShopOpen(true)}
-        onOpenSettings={() => setIsSettingsOpen(true)}
-        onOpenInventory={() => setIsInventoryOpen(true)}
-        isFocusMode={isImmersive}
-        onToggleFocusMode={() => setIsFocusModeManual(!isFocusModeManual)}
-      />
-
-      {/* TOAST THÔNG BÁO TỰ ĐỘNG BẢO VỆ CHUỖI (STREAK FREEZE TRIGGERED) */}
-      {freezeNotice && (
-        <div className="relative z-20 max-w-2xl mx-auto px-4 pt-3">
-          <div className="flex items-center justify-between gap-3 p-3.5 rounded-2xl bg-cyan-950/90 border border-cyan-500/60 text-cyan-200 text-xs font-semibold shadow-xl shadow-cyan-950/40 animate-in slide-in-from-top-3 duration-300">
-            <div className="flex items-center gap-2.5">
-              <Snowflake className="w-4 h-4 text-cyan-300 animate-spin" style={{ animationDuration: '8s' }} />
-              <span>{freezeNotice}</span>
-            </div>
-            <button
-              onClick={() => setFreezeNotice(null)}
-              className="px-2.5 py-1 rounded-lg bg-cyan-900/60 hover:bg-cyan-800 text-cyan-300 text-[10px] font-bold"
-            >
-              Đã hiểu
-            </button>
-          </div>
+      }}
+      onDragOver={event => { if (event.dataTransfer.types.includes('Files')) event.preventDefault(); }}
+      onDrop={event => { if (event.dataTransfer.files.length) event.preventDefault(); }}
+      className="relative min-h-dvh bg-[#10131c] text-slate-200" data-theme={streakData.equippedCosmetics?.theme} data-task-effect={streakData.equippedCosmetics?.effect}>
+      <BackgroundMedia settings={chillSettings} onPlaying={setAudioPlaying} retry={mediaRetry} onRetry={() => setMediaRetry(value => value + 1)} />
+      <MacHeader zen={zen} onZen={() => setZen(value => !value)} audioPlaying={audioPlaying} onAudio={toggleAudio} hasAudio={Boolean(chillSettings.audioUrl)} data={streakData}
+        onProgress={() => setModal('progress')} onSettings={() => setModal('settings')} onRewards={() => setModal('rewards')} />
+      {storageError && <div role="alert" className="relative mx-auto mt-2 max-w-fit rounded bg-rose-950 px-3 py-2 text-sm">
+        Không thể lưu dữ liệu. Hãy kiểm tra dung lượng.
+        {pendingCompletion.current && <button className="ml-2 underline" onClick={() => pendingCompletion.current && complete(pendingCompletion.current)}>Lưu lại phiên</button>}
+      </div>}
+      {freezeNotice && !zen && <div className="relative mx-auto mt-2 max-w-fit rounded bg-slate-950 px-3 py-2 text-sm">Đã dùng Băng Bảo Vệ Chuỗi. <button className="ml-2 underline" onClick={() => setFreezeNotice(false)}>Đóng</button></div>}
+      <main className={'relative mx-auto grid max-w-6xl items-start gap-4 p-4 ' + (zen ? 'max-w-lg' : 'md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]')}>
+        <div className="space-y-3">
+          <PomodoroTimer
+            activeTask={activeTask} isFocusRunning={isFocusRunning} setIsFocusRunning={setIsFocusRunning}
+            onCompletePomodoro={complete} onCancelPomodoro={cancelFocus} onStartFocus={startFocus} pomodoroSettings={pomodoroSettings}
+            sessionCountToday={streakData.dailyHistory[today] ?? 0} zen={zen} breakRequest={breakRequest}
+            onOpenSettings={() => setModal('settings')}
+          />
+          {summary && (
+            <section role="status" className="rounded-2xl border border-slate-700 bg-slate-950 p-4">
+              <p className="font-semibold text-white">Hoàn thành {summary.minutes} phút</p>
+              <p className="mt-1 text-sm">+{summary.xp} XP · +{summary.coins} Xu · +1 vé{summary.milestone ? ' · Mốc mới +' + summary.milestone + ' Xu' : ''}</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button className="rounded-lg bg-cyan-200 px-3 py-2 text-sm font-semibold text-slate-950" onClick={() => { setBreakRequest(value => value + 1); setSummary(null); }}>Nghỉ</button>
+                <button className={panelButton} onClick={() => { setSummary(null); setModal('gacha'); }}>Mở thưởng</button>
+                <button className={panelButton} onClick={() => setSummary(null)}>Đóng</button>
+              </div>
+            </section>
+          )}
         </div>
-      )}
-
-      {/* Main Bento Grid Layout Container */}
-      <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 flex flex-col gap-8">
-        {/* Bento Grid: 
-            Khu vực 1: Quản lý Task (Bên trái - 4 Cột)
-            Khu vực 2: Pomodoro Trung tâm linh hoạt (Bên giữa - 5 Cột)
-            Khu vực 3: Không gian Chill & Gacha Hub (Bên phải - 3 Cột)
-        */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 h-[650px] min-h-[650px] overflow-hidden">
-          {/* BENTO CELL 1 (4 Cột): To-do List (Quản lý Task) */}
-          <div
-            className={`lg:col-span-4 flex flex-col h-full min-h-0 transition-all duration-500 ${
-              isImmersive ? 'lg:opacity-30 lg:hover:opacity-100' : 'opacity-100'
-            }`}
-          >
-            <TaskList
-              tasks={tasks}
-              onAddTask={handleAddTask}
-              onToggleTask={handleToggleTask}
-              onDeleteTask={handleDeleteTask}
-              onReorderTasks={handleReorderTasks}
-              activeTaskId={activeTaskId}
-              onSetActiveTask={(id) => setActiveTaskId(id)}
-              isDimmed={isImmersive}
+        <div className={zen ? 'hidden' : 'space-y-4'}>
+          <div className="h-[min(25rem,65dvh)] min-h-64">
+            <TaskList tasks={tasks} activeTaskId={activeTaskId} onSetActiveTask={setActiveTaskId} onReorderTasks={setTasks}
+              onAddTask={(text, priority = 'medium') => {
+                const id = crypto.randomUUID();
+                setTasks(current => [...current, { id, text, priority, completed: false, createdAt: Date.now(), estimatedPomodoros: 1, completedPomodoros: 0 }]);
+                setActiveTaskId(current => current ?? id);
+              }}
+              onToggleTask={id => setTasks(current => current.map(task => task.id === id ? { ...task, completed: !task.completed } : task))}
+              onDeleteTask={id => { setTasks(current => current.filter(task => task.id !== id)); setActiveTaskId(current => current === id ? null : current); }}
             />
           </div>
-
-          {/* BENTO CELL 2 (5 Cột): Bộ đếm Pomodoro linh hoạt (Trọng tâm) */}
-          <div className="lg:col-span-5 flex flex-col h-full min-h-0">
-            <PomodoroTimer
-              onCompletePomodoro={handleCompletePomodoro}
-              activeTask={activeTask}
-              isFocusRunning={isFocusRunning}
-              setIsFocusRunning={setIsFocusRunning}
-              pomodoroSettings={pomodoroSettings}
-              onOpenSettings={() => setIsSettingsOpen(true)}
-            />
-          </div>
-
-          {/* BENTO CELL 3 (3 Cột): Khu vực Chill & Gacha Hub */}
-          <div
-            className={`lg:col-span-3 flex flex-col h-full min-h-0 space-y-4 transition-all duration-500 ${
-              isImmersive ? 'lg:opacity-30 lg:hover:opacity-100' : 'opacity-100'
-            }`}
-          >
-            {/* Chill Zone Audio & Video Controls (Co giãn linh hoạt hoặc cố định vừa vặn) */}
-            <div className="shrink-0">
-              <ChillZoneControls
-                settings={chillSettings}
-                onUpdateSettings={(newVals) =>
-                  setChillSettings((prev) => ({ ...prev, ...newVals }))
-                }
-                isFocusDimmed={isImmersive}
-              />
-            </div>
-
-            {/* Bento Quick Gacha & Rewards Launcher Card */}
-            <div className="bg-[#111118] border border-slate-800/80 rounded-3xl p-5 sm:p-6 pb-6 shadow-xl backdrop-blur-xl flex flex-col justify-between relative overflow-hidden flex-1 min-h-0">
-              <div className="absolute top-0 right-0 w-32 h-32 bg-purple-600/10 rounded-full blur-2xl pointer-events-none" />
-
-              <div className="overflow-hidden">
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-[11px] font-bold text-purple-400 uppercase tracking-wider">
-                    Phần Thưởng Biến Đổi
-                  </span>
-                  <span className="text-xs px-3 py-1 rounded-full bg-purple-500/10 text-purple-300 border border-purple-500/30 font-bold shadow-[0_0_10px_rgba(168,85,247,0.15)]">
-                    {streakData.gachaTickets} Vé quay
-                  </span>
-                </div>
-                <h3 className="font-bold text-sm sm:text-base text-white mb-1">
-                  Vòng Quay May Mắn
-                </h3>
-                <p className="text-xs text-slate-400 mb-3 leading-relaxed line-clamp-3">
-                  Hoàn thành mỗi phiên {pomodoroSettings.focusDuration || 20} phút để nhận <strong>+10 Xu</strong> và <strong>+1 Vé quay Gacha</strong>!
-                </p>
-              </div>
-
-              <div className="space-y-2 shrink-0 mt-auto">
-                <button
-                  id="main-open-gacha-btn"
-                  onClick={() => {
-                    soundManager.playClick();
-                    setIsGachaOpen(true);
-                  }}
-                  className="w-full py-3 px-5 rounded-full bg-gradient-to-r from-orange-500 via-purple-600 to-indigo-600 hover:from-orange-600 hover:via-purple-700 hover:to-indigo-700 text-white text-xs font-bold shadow-lg shadow-purple-950/40 transition-all flex items-center justify-center gap-2 transform active:scale-95 cursor-pointer"
-                >
-                  <Sparkles className="w-4 h-4" />
-                  <span>Mở thẻ phần thưởng</span>
-                </button>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    id="main-open-shop-btn"
-                    onClick={() => {
-                      soundManager.playClick();
-                      setIsShopOpen(true);
-                    }}
-                    className="py-2.5 px-3 rounded-full bg-slate-900/80 hover:bg-slate-800 text-amber-300 text-xs font-bold border border-amber-500/30 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <ShoppingBag className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Cửa Hàng</span>
-                  </button>
-
-                  <button
-                    id="main-open-inventory-btn"
-                    onClick={() => {
-                      soundManager.playClick();
-                      setIsInventoryOpen(true);
-                    }}
-                    className="py-2.5 px-3 rounded-full bg-slate-900/80 hover:bg-slate-800 text-purple-300 text-xs font-bold border border-purple-500/30 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Package className="w-3.5 h-3.5 text-purple-400" />
-                    <span>Kho Đồ</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* BẢNG VÀNG THÀNH TÍCH & NHẬT KÝ HÀNH TRÌNH (HEATMAP) */}
-        <div className="w-full mt-6">
-          <JourneyHeatmap streakData={streakData} isDimmed={isImmersive} />
+          <ChillZoneControls settings={chillSettings} onUpdateSettings={updateChill} />
         </div>
       </main>
 
-      {/* Bento Footer Status */}
-      <footer className="relative z-10 w-full py-3.5 px-6 border-t border-slate-800/80 bg-[#0a0a0c]/80 backdrop-blur-md text-xs text-slate-500 flex flex-col sm:flex-row items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="text-slate-400 font-medium">FOCUSFLOW Gamified Pomodoro</span>
-          <span>•</span>
-          <span>Hook Model: Kích hoạt ➔ Hành động ➔ Thưởng biến đổi ➔ Đầu tư</span>
-        </div>
-        <div className="flex items-center gap-4">
-          <button
-            onClick={() => {
-              soundManager.playClick();
-              setIsShopOpen(true);
-            }}
-            className="text-amber-400 hover:text-amber-300 font-semibold transition-colors"
-          >
-            🪙 Cửa Hàng ({streakData.coins ?? 0} Xu)
-          </button>
-          <span>•</span>
-          <button
-            onClick={() => {
-              soundManager.playClick();
-              setIsInventoryOpen(true);
-            }}
-            className="text-purple-400 hover:text-purple-300 font-semibold transition-colors"
-          >
-            🎒 Kho Đồ
-          </button>
-          <span>•</span>
-          <button
-            onClick={() => {
-              soundManager.playClick();
-              setIsSettingsOpen(true);
-            }}
-            className="text-slate-400 hover:text-orange-400 font-semibold transition-colors"
-          >
-            ⚙️ Cài đặt
-          </button>
-          <span>•</span>
-          <button
-            onClick={() => {
-              soundManager.playClick();
-              setIsStatsOpen(true);
-            }}
-            className="text-slate-400 hover:text-orange-400 font-semibold transition-colors"
-          >
-            Hồ sơ & Chuỗi Streak
-          </button>
-        </div>
-      </footer>
-
-      {/* MODAL: Vòng Quay May Mắn (Gacha) */}
-      <GachaWheelModal
-        isOpen={isGachaOpen}
-        onClose={() => setIsGachaOpen(false)}
-        ticketCount={streakData.gachaTickets}
-        onUseTicket={handleUseTicket}
-        onRewardReceived={handleRewardReceived}
-        rewards={gachaRewards}
-        onOpenSettings={() => setIsSettingsOpen(true)}
-        onOpenInventory={() => {
-          setIsGachaOpen(false);
-          setIsInventoryOpen(true);
-        }}
-      />
-
-      {/* MODAL: Kho Đồ (Inventory Modal) */}
-      <InventoryModal
-        isOpen={isInventoryOpen}
-        onClose={() => setIsInventoryOpen(false)}
-      />
-
-      {/* MODAL: Cửa Hàng & Túi Đồ (Shop Modal) */}
-      <ShopModal
-        isOpen={isShopOpen}
-        onClose={() => setIsShopOpen(false)}
-        streakData={streakData}
-        onUpdateStreakData={(newData) => {
-          setStreakData(newData);
-          saveStreakData(newData);
-        }}
-        onOpenGacha={() => {
-          setIsShopOpen(false);
-          setIsGachaOpen(true);
-        }}
-      />
-
-      {/* MODAL: Hồ Sơ Gamification & Streak FOMO */}
-      <GamificationStatsModal
-        isOpen={isStatsOpen}
-        onClose={() => setIsStatsOpen(false)}
-        streakData={streakData}
-        onOpenGacha={() => {
-          setIsStatsOpen(false);
-          setIsGachaOpen(true);
-        }}
-        onOpenShop={() => {
-          setIsStatsOpen(false);
-          setIsShopOpen(true);
-        }}
-      />
-
-      {/* MODAL: Bộ Đếm Thời Gian Thưởng (Nghỉ 5p hoặc Đọc sách 10p) */}
-      <RewardBreakTimerModal
-        reward={activeReward}
-        onClose={() => setActiveReward(null)}
-      />
-
-      {/* MODAL: Cài Đặt Toàn Diện (Pomodoro, Quản Lý Phần Thưởng Gacha, Hướng Dẫn Assets) */}
-      <SettingsModal
-        isOpen={isSettingsOpen}
-        onClose={() => setIsSettingsOpen(false)}
-        pomodoroSettings={pomodoroSettings}
-        onUpdatePomodoroSettings={(newSettings) => setPomodoroSettings(newSettings)}
-        gachaRewards={gachaRewards}
-        onUpdateGachaRewards={(newRewards) => {
-          setGachaRewards(newRewards);
-          saveGachaRewards(newRewards);
-        }}
-        chillSettings={chillSettings}
-        onUpdateChillSettings={(newChill) =>
-          setChillSettings((prev) => ({ ...prev, ...newChill }))
-        }
-      />
+      {modal === 'rewards' && (
+        <Dialog title="Phần thưởng" onClose={closeModal}>
+          <section className="w-full max-w-md space-y-3 rounded-2xl border border-slate-700 bg-[#111118] p-5">
+            <div className="flex items-center justify-between"><h2 className="text-lg font-semibold">Phần thưởng</h2><button className={panelButton} onClick={closeModal}>Đóng</button></div>
+            <p>{streakData.coins} Xu · {streakData.gachaTickets} vé</p>
+            <div className="flex flex-wrap gap-2">
+              <button className={panelButton} onClick={() => setModal('gacha')}>Mở thẻ{streakData.pendingPack ? ' · 1 chờ nhận' : ''}</button>
+              <button className={panelButton} onClick={() => setModal('shop')}>Cửa hàng</button>
+              <button className={panelButton} onClick={() => setModal('inventory')}>Kho vé quà</button>
+            </div>
+          </section>
+        </Dialog>
+      )}
+      {modal === 'progress' && (
+        <Dialog title="Tiến trình" onClose={closeModal}>
+          <section className="w-full space-y-3 rounded-2xl bg-[#111118] p-4">
+            <div className="flex justify-end gap-2"><button className={panelButton} onClick={() => setModal('profile')}>Hồ sơ và lịch sử thưởng</button><button className={panelButton} onClick={closeModal}>Đóng</button></div>
+            <ProgressPanel data={streakData} tasks={tasks} onQuest={selectQuest} onClaim={claimQuest} />
+          </section>
+        </Dialog>
+      )}
+      <GachaWheelModal isOpen={modal === 'gacha'} onClose={closeModal} ticketCount={streakData.gachaTickets}
+        pending={streakData.pendingPack} onOpenPack={openPack} onClaim={claimPack} rewards={gachaRewards} onOpenSettings={() => setModal('settings')} />
+      <ShopModal isOpen={modal === 'shop'} onClose={closeModal} streakData={streakData} onUpdateStreakData={commit} onOpenGacha={() => setModal('gacha')} />
+      <GamificationStatsModal isOpen={modal === 'profile'} onClose={closeModal} streakData={streakData}
+        onOpenGacha={() => setModal('gacha')} onOpenShop={() => setModal('shop')} />
+      <InventoryModal isOpen={modal === 'inventory'} onClose={closeModal} />
+      <RewardBreakTimerModal reward={activeReward} onClose={() => setActiveReward(null)} />
+      <SettingsModal isOpen={modal === 'settings'} onClose={closeModal} pomodoroSettings={pomodoroSettings} onUpdatePomodoroSettings={setPomodoroSettings}
+        gachaRewards={gachaRewards} onUpdateGachaRewards={value => { setGachaRewards(value); saveGachaRewards(value); }}
+        autoZen={autoZen} onAutoZen={setAutoZen} effects={effects} onEffects={setEffects} />
     </div>
   );
 }
-

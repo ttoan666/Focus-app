@@ -1,3 +1,4 @@
+import { Dialog } from './Dialog';
 import React from 'react';
 import { X, Flame, Award, Trophy, Zap, Clock, Sparkles, ShieldCheck, Coins, Snowflake, Ticket, ShoppingBag } from 'lucide-react';
 import { StreakData } from '../types';
@@ -25,7 +26,7 @@ export const GamificationStatsModal: React.FC<GamificationStatsModalProps> = ({
   const statusInfo = getStreakStatusInfo(streakData);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+    <Dialog title="Hồ sơ học tập" onClose={onClose}>
       <div className="relative w-full max-w-xl bg-[#111118] border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl overflow-hidden max-h-[90vh] overflow-y-auto custom-scrollbar">
         {/* Close Button */}
         <button
@@ -217,7 +218,7 @@ export const GamificationStatsModal: React.FC<GamificationStatsModalProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 };
 

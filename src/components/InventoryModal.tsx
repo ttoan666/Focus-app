@@ -1,3 +1,4 @@
+import { Dialog } from './Dialog';
 import React, { useState, useEffect } from 'react';
 import {
   X,
@@ -88,10 +89,7 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({ isOpen, onClose 
   const usedCount = items.filter((item) => item.used).length;
 
   return (
-    <div
-      id="inventory_modal_backdrop"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
-    >
+    <Dialog title="Kho vé quà" onClose={onClose}>
       <div
         id="inventory_modal_content"
         className="relative w-full max-w-2xl bg-[#0f0f15] border border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]"
@@ -405,6 +403,6 @@ export const InventoryModal: React.FC<InventoryModalProps> = ({ isOpen, onClose 
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 };

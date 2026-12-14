@@ -87,7 +87,7 @@ export function loadAudioSources(): ChillMediaItem[] {
     const saved = localStorage.getItem(CHILL_AUDIO_SOURCES_STORAGE_KEY);
     if (saved) {
       const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed) && parsed.length > 0) {
+      if (Array.isArray(parsed)) {
         return parsed;
       }
     }
@@ -104,7 +104,7 @@ export function saveAudioSources(sources: ChillMediaItem[]): void {
   try {
     localStorage.setItem(CHILL_AUDIO_SOURCES_STORAGE_KEY, JSON.stringify(sources));
   } catch (err) {
-    console.error('Lỗi khi lưu danh sách audio sources vào LocalStorage:', err);
+    throw new Error('Không thể lưu danh sách nhạc.', { cause: err });
   }
 }
 
@@ -116,7 +116,7 @@ export function loadVideoSources(): ChillMediaItem[] {
     const saved = localStorage.getItem(CHILL_VIDEO_SOURCES_STORAGE_KEY);
     if (saved) {
       const parsed = JSON.parse(saved);
-      if (Array.isArray(parsed) && parsed.length > 0) {
+      if (Array.isArray(parsed)) {
         return parsed;
       }
     }
@@ -133,7 +133,7 @@ export function saveVideoSources(sources: ChillMediaItem[]): void {
   try {
     localStorage.setItem(CHILL_VIDEO_SOURCES_STORAGE_KEY, JSON.stringify(sources));
   } catch (err) {
-    console.error('Lỗi khi lưu danh sách video sources vào LocalStorage:', err);
+    throw new Error('Không thể lưu danh sách video.', { cause: err });
   }
 }
 
@@ -161,4 +161,72 @@ export function formatMediaUrl(filename: string, defaultType: 'audio' | 'video' 
     isOnline: false,
     cleanFilename,
   };
+}
+
+const LOCAL_PREFIX = 'tfocus-media:';
+
+async function mediaDatabase(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('tfocus-media-library', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('files');
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+export async function importMediaFile(file: File): Promise<ChillMediaItem> {
+  const id = crypto.randomUUID();
+  const contents = await file.arrayBuffer();
+  const db = await mediaDatabase();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction('files', 'readwrite');
+      transaction.objectStore('files').put({ contents, type: file.type }, id);
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error);
+    });
+  } finally {
+    db.close();
+  }
+  return { id, name: file.name.replace(/\.[^.]+$/, ''), filename: file.name, url: LOCAL_PREFIX + id };
+}
+
+export async function resolveMediaUrl(url: string): Promise<string> {
+  if (!url.startsWith(LOCAL_PREFIX)) return url;
+  const db = await mediaDatabase();
+  try {
+    const file = await new Promise<{ contents: ArrayBuffer; type: string }>((resolve, reject) => {
+      const request = db.transaction('files').objectStore('files').get(url.slice(LOCAL_PREFIX.length));
+      request.onsuccess = () => request.result ? resolve(request.result) : reject(new Error('File unavailable'));
+      request.onerror = () => reject(request.error);
+    });
+    return URL.createObjectURL(new Blob([file.contents], { type: file.type }));
+  } finally {
+    db.close();
+  }
+}
+
+export async function removeImportedMedia(url: string): Promise<void> {
+  if (!url.startsWith(LOCAL_PREFIX)) return;
+  const db = await mediaDatabase();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction('files', 'readwrite');
+      transaction.objectStore('files').delete(url.slice(LOCAL_PREFIX.length));
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+export const SCENES = [
+  { id: 'minimal', name: 'Tối giản', background: 'radial-gradient(ellipse at top, #26344b, #10131c 65%)', audio: '', video: '', opacity: 0 },
+  { id: 'rain', name: 'Mưa đêm', background: 'radial-gradient(ellipse at top left, #244859, #0a1824 70%)', audio: DEFAULT_AUDIO_SOURCES[2].url, video: DEFAULT_VIDEO_SOURCES[2].url, opacity: 0.35 },
+  { id: 'cafe', name: 'Quán cà phê', background: 'radial-gradient(ellipse at top right, #503340, #201621 70%)', audio: DEFAULT_AUDIO_SOURCES[3].url, video: '', opacity: 0 },
+] as const;
+
+export function backgroundForScene(id: string | undefined) {
+  return SCENES.find(scene => scene.id === id)?.background ?? SCENES[0].background;
 }

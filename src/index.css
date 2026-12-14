@@ -18,3 +18,42 @@
 .custom-scrollbar::-webkit-scrollbar-thumb:hover {
   background: rgba(113, 113, 122, 0.8);
 }
+
+:where(button, summary, input, select, textarea):focus-visible {
+  outline: 2px solid #a5f3fc;
+  outline-offset: 2px;
+}
+
+[data-theme="forest"] {
+  --focus-surface: #101f1b;
+  --focus-accent: #6ee7b7;
+}
+[data-theme="dusk"] {
+  --focus-surface: #211931;
+  --focus-accent: #c4b5fd;
+}
+.focus-panel {
+  background: var(--focus-surface, #111118);
+}
+.focus-start {
+  background: var(--focus-accent, #fdba74);
+  color: #0f172a;
+}
+.focus-start:hover {
+  filter: brightness(1.08);
+}
+[data-task-effect="task-glow"] [data-task-completed="true"],
+[data-preview="task-glow"] {
+  box-shadow: inset 0 0 15px #34d39938;
+}
+[data-preview="forest"] { background: #101f1b; color: #6ee7b7; }
+[data-preview="dusk"] { background: #211931; color: #c4b5fd; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

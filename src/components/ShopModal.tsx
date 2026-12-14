@@ -1,14 +1,16 @@
+import { Dialog } from './Dialog';
 import React, { useState } from 'react';
 import { X, Coins, ShieldCheck, Snowflake, Ticket, Check, AlertCircle, ShoppingBag, Sparkles } from 'lucide-react';
 import { StreakData } from '../types';
 import { buyShopItem } from '../utils/streak';
 import { soundManager } from '../utils/audio';
+import { COSMETICS } from '../utils/progression';
 
 interface ShopModalProps {
   isOpen: boolean;
   onClose: () => void;
   streakData: StreakData;
-  onUpdateStreakData: (newData: StreakData) => void;
+  onUpdateStreakData: (newData: StreakData) => boolean;
   onOpenGacha?: () => void;
 }
 
@@ -21,6 +23,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
 }) => {
   const [toastMessage, setToastMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
+  const [preview, setPreview] = useState<string | null>(null);
   if (!isOpen) return null;
 
   const showToast = (type: 'success' | 'error', text: string) => {
@@ -38,31 +41,31 @@ export const ShopModal: React.FC<ShopModalProps> = ({
     soundManager.playClick();
     const result = buyShopItem(streakData, itemId, itemPrice);
 
-    if (result.success) {
+    if (result.success && onUpdateStreakData(result.updatedData)) {
       if (itemId === 'streak_freeze') {
         soundManager.playFreezeBuy();
       } else {
         soundManager.playCoin();
       }
-      onUpdateStreakData(result.updatedData);
       showToast('success', result.message);
     } else {
-      showToast('error', result.message);
+      showToast('error', result.success ? 'Không thể lưu giao dịch.' : result.message);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+    <Dialog title="Cửa hàng" onClose={onClose}>
       <div className="relative w-full max-w-2xl bg-[#111118] border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl overflow-hidden max-h-[90vh] overflow-y-auto custom-scrollbar">
         {/* Nút đóng */}
         <button
+          aria-label="Đóng cửa hàng"
           onClick={() => {
             soundManager.playClick();
             onClose();
           }}
           className="absolute top-4 right-4 p-2 rounded-full text-slate-400 hover:text-white hover:bg-slate-800 transition-all z-10"
         >
-          <X className="w-5 h-5" />
+          <X aria-hidden="true" className="w-5 h-5" />
         </button>
 
         {/* Tiêu đề & Ví tiền Xu */}
@@ -98,7 +101,7 @@ export const ShopModal: React.FC<ShopModalProps> = ({
 
         {/* Toast thông báo */}
         {toastMessage && (
-          <div
+          <div role="status"
             className={`p-3.5 rounded-2xl mb-5 flex items-center gap-2.5 text-xs font-semibold animate-in fade-in slide-in-from-top-2 duration-300 ${
               toastMessage.type === 'success'
                 ? 'bg-emerald-950/80 border border-emerald-500/60 text-emerald-200'
@@ -212,6 +215,41 @@ export const ShopModal: React.FC<ShopModalProps> = ({
           </div>
         </div>
 
+        <section className="mb-5 space-y-3">
+          <h3 className="font-semibold text-white">Cá nhân hóa</h3>
+          {COSMETICS.map(item => {
+            const equipped = streakData.equippedCosmetics?.[item.slot] === item.id;
+            const owned = streakData.ownedCosmetics?.includes(item.id);
+            return (
+              <article key={item.id} className="rounded-xl border border-slate-700 bg-[#16161e] p-3">
+                <div className="flex flex-wrap items-center gap-2 text-sm">
+                  <h4 className="mr-auto font-medium">{item.name}</h4>
+                  <button className="rounded border border-slate-600 px-2 py-1" aria-pressed={preview === item.id} onClick={() => {
+                    setPreview(value => value === item.id ? null : item.id);
+                    if (item.slot === 'sound') soundManager.playPomodoroComplete(true);
+                  }}>Xem thử</button>
+                  <button className="rounded bg-cyan-200 px-2 py-1 font-semibold text-slate-950 disabled:opacity-50"
+                    disabled={!owned && streakData.coins < item.price}
+                    onClick={() => {
+                      if (!owned) {
+                        const ok = onUpdateStreakData({ ...streakData, coins: streakData.coins - item.price, ownedCosmetics: [...(streakData.ownedCosmetics ?? []), item.id] });
+                        if (ok) showToast('success', 'Đã mở khóa ' + item.name);
+                        return;
+                      }
+                      const next = { ...streakData.equippedCosmetics };
+                      if (equipped) delete next[item.slot];
+                      else next[item.slot] = item.id;
+                      onUpdateStreakData({ ...streakData, equippedCosmetics: next });
+                    }}>
+                    {owned ? equipped ? 'Đang dùng · Gỡ' : 'Đã sở hữu · Dùng' : 'Mở khóa · ' + item.price + ' Xu'}
+                  </button>
+                </div>
+                {preview === item.id && <div className="mt-3 rounded border border-slate-600 p-2 text-xs" data-preview={item.id}>{item.preview}</div>}
+              </article>
+            );
+          })}
+        </section>
+
         {/* Footer ghi chú */}
         <div className="flex items-center justify-between text-xs text-slate-500">
           <span className="flex items-center gap-1.5">
@@ -229,6 +267,6 @@ export const ShopModal: React.FC<ShopModalProps> = ({
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 };

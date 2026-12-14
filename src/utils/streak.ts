@@ -99,6 +99,7 @@ export function loadStreakData(): StreakData {
     if (saved) {
       const parsed: Partial<StreakData> = JSON.parse(saved);
       const rawData: StreakData = {
+        ...parsed,
         currentStreak: Number(parsed.currentStreak) || 0,
         bestStreak: Number(parsed.bestStreak) || 0,
         lastActiveDate: parsed.lastActiveDate || '',
@@ -146,11 +147,13 @@ export function loadStreakData(): StreakData {
 /**
  * Lưu dữ liệu Streak vào LocalStorage
  */
-export function saveStreakData(data: StreakData): void {
+export function saveStreakData(data: StreakData): boolean {
   try {
     localStorage.setItem(STREAK_STORAGE_KEY, JSON.stringify(data));
+    return true;
   } catch (err) {
     console.error('Lỗi khi lưu Streak vào LocalStorage:', err);
+    return false;
   }
 }
 
@@ -224,7 +227,7 @@ export function checkAndAutoApplyStreakFreeze(data: StreakData): StreakData {
  *    - Nếu lỡ nghỉ > 1 ngày nhưng có Streak Freeze: Tự động dùng 1 Freeze và tăng tiếp chuỗi!
  *    - Nếu lỡ nghỉ > 1 ngày và không có Freeze: Bắt đầu chuỗi mới `currentStreak = 1`.
  */
-export function processCompletedPomodoro(currentData: StreakData): {
+export function processCompletedPomodoro(currentData: StreakData, minutes = 20, bonusXp = 0): {
   updatedData: StreakData;
   isStreakIncreased: boolean;
   streakWasReset: boolean;
@@ -240,7 +243,7 @@ export function processCompletedPomodoro(currentData: StreakData): {
   let streakWasReset = false;
   let streakSavedByFreeze = false;
 
-  const xpEarned = 100; // Nhận 100 XP mỗi phiên 20 phút
+  const xpEarned = 100 + bonusXp; // Nhận 100 XP mỗi phiên 20 phút
   const coinsEarned = 10; // LOGIC: Nhận 10 Xu (Coins) mỗi phiên 20 phút
 
   if (!lastDate) {
@@ -293,7 +296,7 @@ export function processCompletedPomodoro(currentData: StreakData): {
     lastActiveDate: today,
     lastCompletedTimestamp: Date.now(),
     totalPomodorosCompleted: currentData.totalPomodorosCompleted + 1,
-    totalMinutesFocused: currentData.totalMinutesFocused + 20,
+    totalMinutesFocused: currentData.totalMinutesFocused + minutes,
     xp: newXp,
     level: levelInfo.level,
     gachaTickets: currentData.gachaTickets + 1, // Tặng 1 lượt quay Gacha
@@ -301,8 +304,6 @@ export function processCompletedPomodoro(currentData: StreakData): {
     streakFreezes: newStreakFreezes,
     dailyHistory: updatedDailyHistory,
   };
-
-  saveStreakData(updatedData);
 
   return {
     updatedData,
@@ -344,7 +345,6 @@ export function buyShopItem(
   if (itemId === 'streak_freeze') {
     // Mua vật phẩm "Đóng băng chuỗi" (50 Xu)
     updated.streakFreezes = (updated.streakFreezes || 0) + 1;
-    saveStreakData(updated);
     return {
       success: true,
       updatedData: updated,
@@ -355,7 +355,6 @@ export function buyShopItem(
   if (itemId === 'extra_ticket') {
     // Mua vé quay Gacha (25 Xu)
     updated.gachaTickets = (updated.gachaTickets || 0) + 1;
-    saveStreakData(updated);
     return {
       success: true,
       updatedData: updated,

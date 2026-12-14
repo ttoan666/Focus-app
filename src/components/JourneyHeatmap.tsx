@@ -143,7 +143,7 @@ export const JourneyHeatmap: React.FC<JourneyHeatmapProps> = ({
                     } ${colorInfo.glowClass} ${
                       day.isToday ? 'ring-2 ring-orange-500 ring-offset-1 ring-offset-[#111118]' : ''
                     } ${isHovered ? 'scale-125 z-20 ring-2 ring-white shadow-lg' : 'hover:scale-110'}`}
-                    title={`${day.dateStr}: ${colorInfo.tooltipText}`}
+                    title={`${day.dateStr}: ${day.sessionCount} phiên`}
                   />
                 );
               })}
@@ -166,10 +166,13 @@ export const JourneyHeatmap: React.FC<JourneyHeatmapProps> = ({
                 {hoveredDay.isToday && <span className="text-orange-400 font-bold ml-1">(Hôm nay)</span>}:
               </span>
               <span className="text-emerald-300 font-semibold font-mono">
-                {hoveredDay.sessionCount} phiên ({hoveredDay.sessionCount * 20} phút tập trung)
+                {hoveredDay.sessionCount} phiên {(() => {
+                  const sessions = streakData.sessions?.filter(session => session.date === hoveredDay.dateStr) ?? [];
+                  const minutes = sessions.reduce((sum, session) => sum + session.minutes, 0);
+                  return minutes ? ' · ' + minutes + ' phút đã ghi' : '';
+                })()}
               </span>
               <span className="text-slate-500">•</span>
-              <span className="text-amber-400 font-mono font-bold">+{hoveredDay.sessionCount * 100} XP</span>
             </div>
           ) : (
             <div className="text-slate-500 text-xs flex items-center gap-1.5">

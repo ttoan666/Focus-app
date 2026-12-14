@@ -261,7 +261,10 @@ export function calculateGachaReward(rewards: GachaReward[] = DEFAULT_GACHA_REWA
     0
   );
 
-  const safeTotalWeight = totalWeight > 0 ? totalWeight : 100;
+  if (!Number.isFinite(totalWeight) || totalWeight <= 0) {
+    return calculateGachaReward(DEFAULT_GACHA_REWARDS);
+  }
+  const safeTotalWeight = totalWeight;
 
   // 3. Sinh một giá trị ngẫu nhiên từ 0 đến tổng trọng số
   const randomValue = Math.random() * safeTotalWeight;

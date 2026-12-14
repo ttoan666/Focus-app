@@ -11,6 +11,7 @@ export interface Task {
   priority: 'low' | 'medium' | 'high';
   estimatedPomodoros: number;
   completedPomodoros: number;
+  appliedSessionIds?: string[];
 }
 
 export interface PomodoroSettings {
@@ -18,6 +19,7 @@ export interface PomodoroSettings {
   shortBreakDuration: number; // Thời gian nghỉ ngắn (phút), mặc định 5
   readingBreakDuration: number; // Thời gian đọc sách/nghỉ dài (phút), mặc định 10
   autoStartBreaks?: boolean;
+  autoZen?: boolean;
 }
 
 export const DEFAULT_POMODORO_SETTINGS: PomodoroSettings = {
@@ -62,7 +64,23 @@ export interface GachaReward {
   };
 }
 
+export interface FocusSession {
+  id: string;
+  taskId: string | null;
+  minutes: number;
+}
+
+export interface CompletedSession extends FocusSession {
+  date: string;
+}
+
 export interface StreakData {
+  sessions?: CompletedSession[];
+  combo?: { date: string; count: number };
+  quest?: { date: string; goal: 'sessions' | 'task'; taskId?: string; claimed?: boolean };
+  pendingPack?: { id: string; reward: GachaReward };
+  ownedCosmetics?: string[];
+  equippedCosmetics?: Record<string, string>;
   currentStreak: number;
   bestStreak: number;
   lastActiveDate: string; // Định dạng YYYY-MM-DD
@@ -92,6 +110,7 @@ export interface ChillMediaItem {
 }
 
 export interface ChillMediaSettings {
+  sceneId?: string;
   videoUrl: string; // Hỗ trợ assets/video_nen.mp4 hoặc link online
   audioUrl: string; // Hỗ trợ assets/nhac_nen.mp3 hoặc link online
   isAudioPlaying: boolean;

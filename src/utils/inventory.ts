@@ -55,11 +55,13 @@ export function loadInventory(): InventoryGiftItem[] {
 /**
  * Lưu danh sách vé quà vào LocalStorage
  */
-export function saveInventory(items: InventoryGiftItem[]): void {
+export function saveInventory(items: InventoryGiftItem[]): boolean {
   try {
     localStorage.setItem(INVENTORY_STORAGE_KEY, JSON.stringify(items));
+    return true;
   } catch (error) {
     console.error('Lỗi khi lưu Kho đồ vào LocalStorage:', error);
+    return false;
   }
 }
 
@@ -73,6 +75,7 @@ export function addGiftTicketToInventory(item: {
   code?: string;
 }): InventoryGiftItem[] {
   const currentList = loadInventory();
+  if (item.id && currentList.some(entry => entry.id === item.id)) return currentList;
   const newItem: InventoryGiftItem = {
     id: item.id || `gift_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
     type: 'GiftTicket',
@@ -84,7 +87,7 @@ export function addGiftTicketToInventory(item: {
   };
 
   const updated = [newItem, ...currentList];
-  saveInventory(updated);
+  if (!saveInventory(updated)) return currentList;
   return updated;
 }
 

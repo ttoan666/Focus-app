@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Check, Plus, Trash2, Sparkles, GripVertical } from 'lucide-react';
-import confetti from 'canvas-confetti';
+import { motion, useReducedMotion } from 'motion/react';
 import {
   DndContext,
   closestCenter,
@@ -50,6 +50,7 @@ const SortableTaskItem: React.FC<SortableTaskItemProps> = React.memo(({
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: task.id });
 
+  const reduceMotion = useReducedMotion();
   const style: React.CSSProperties = {
     transform: CSS.Transform.toString(transform),
     transition,
@@ -60,6 +61,7 @@ const SortableTaskItem: React.FC<SortableTaskItemProps> = React.memo(({
   return (
     <div
       ref={setNodeRef}
+      data-task-completed={task.completed}
       style={style}
       id={`task-item-${task.id}`}
       className={`group flex items-center justify-between p-2.5 sm:p-3 rounded-2xl border transition-all ${
@@ -94,7 +96,7 @@ const SortableTaskItem: React.FC<SortableTaskItemProps> = React.memo(({
               : 'border-slate-700 hover:border-emerald-500 bg-[#0a0a0c]'
           }`}
         >
-          {task.completed && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+          {task.completed && <motion.span initial={reduceMotion ? false : { scale: 0.75, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ duration: 0.14 }}><Check className="w-3.5 h-3.5 stroke-[3]" /></motion.span>}
         </button>
 
         {/* Task Text with Strikethrough when completed */}
@@ -177,26 +179,10 @@ export const TaskList: React.FC<TaskListProps> = ({
     setInputText('');
   };
 
+  const [undoId, setUndoId] = useState<string | null>(null);
   const handleToggle = (task: Task) => {
-    if (!task.completed) {
-      soundManager.playTaskComplete();
-      // Hiệu ứng pháo hoa nhẹ khi hoàn thành 1 task
-      const rect = document.getElementById(`task-item-${task.id}`)?.getBoundingClientRect();
-      if (rect) {
-        const x = (rect.left + 20) / window.innerWidth;
-        const y = (rect.top + rect.height / 2) / window.innerHeight;
-        confetti({
-          particleCount: 40,
-          spread: 50,
-          origin: { x, y },
-          colors: ['#10B981', '#34D399', '#059669'],
-          disableForReducedMotion: true,
-          zIndex: 100,
-        });
-      }
-    } else {
-      soundManager.playClick();
-    }
+    if (!task.completed) soundManager.playTaskComplete();
+    setUndoId(task.completed ? null : task.id);
     onToggleTask(task.id);
   };
 
@@ -244,11 +230,18 @@ export const TaskList: React.FC<TaskListProps> = ({
         </div>
       </div>
 
+      {undoId && tasks.some(task => task.id === undoId && task.completed) && (
+        <p role="status" className="mb-2 flex items-center gap-2 text-xs text-emerald-300">
+          Đã hoàn thành <button type="button" className="underline" onClick={() => { onToggleTask(undoId); setUndoId(null); }}>Hoàn tác</button>
+        </p>
+      )}
+
       {/* Input Form */}
       <form onSubmit={handleSubmit} className="mb-4">
         <div className="relative flex items-center">
           <input
-            id="task-input-field"
+            id="task-entry"
+            aria-label="Tên công việc"
             type="text"
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}

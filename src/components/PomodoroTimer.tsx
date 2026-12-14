@@ -1,10 +1,15 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Play, Pause, RotateCcw, Sparkles, CheckCircle2, Flame, BellRing, Sliders, Settings } from 'lucide-react';
+import { Play, Pause, RotateCcw, Sparkles, CheckCircle2, Flame, Sliders } from 'lucide-react';
 import { soundManager } from '../utils/audio';
-import { Task, PomodoroSettings, DEFAULT_POMODORO_SETTINGS } from '../types';
+import { FocusSession, Task, PomodoroSettings, DEFAULT_POMODORO_SETTINGS } from '../types';
 
 interface PomodoroTimerProps {
-  onCompletePomodoro: () => void;
+  onCompletePomodoro: (session: FocusSession) => void;
+  onCancelPomodoro: () => void;
+  onStartFocus: () => void;
+  sessionCountToday: number;
+  zen: boolean;
+  breakRequest: number;
   activeTask: Task | null;
   onSelectNextTask?: () => void;
   isFocusRunning: boolean;
@@ -15,6 +20,11 @@ interface PomodoroTimerProps {
 
 export const PomodoroTimer: React.FC<PomodoroTimerProps> = React.memo(({
   onCompletePomodoro,
+  onCancelPomodoro,
+  onStartFocus,
+  sessionCountToday,
+  zen,
+  breakRequest,
   activeTask,
   isFocusRunning,
   setIsFocusRunning,
@@ -22,7 +32,7 @@ export const PomodoroTimer: React.FC<PomodoroTimerProps> = React.memo(({
   onOpenSettings,
 }) => {
   const [timerMode, setTimerMode] = useState<'focus' | 'short_break' | 'reading_break'>('focus');
-  const [isShaking, setIsShaking] = useState(false);
+
   
   // Tính số giây theo cài đặt động
   const getDurationForMode = useCallback((mode: 'focus' | 'short_break' | 'reading_break') => {
@@ -35,97 +45,103 @@ export const PomodoroTimer: React.FC<PomodoroTimerProps> = React.memo(({
   const [totalSeconds, setTotalSeconds] = useState<number>(getDurationForMode('focus'));
   const [remainingSeconds, setRemainingSeconds] = useState<number>(getDurationForMode('focus'));
   const [isRunning, setIsRunning] = useState<boolean>(false);
-  const [sessionCountToday, setSessionCountToday] = useState<number>(0);
+  const session = useRef<FocusSession | null>(null);
+  const sessionTask = useRef<Task | null>(null);
+  const deadline = useRef(0);
+  const pausedMs = useRef(0);
 
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
-
-  const prevDurationRef = useRef(getDurationForMode(timerMode));
-
-  // Khi cài đặt thời gian thay đổi, chỉ cập nhật lại số giây nếu timer chưa bắt đầu đếm lùi
   useEffect(() => {
-    const newDuration = getDurationForMode(timerMode);
-    setTotalSeconds(newDuration);
-    setRemainingSeconds((prevRemaining) => {
-      if (prevRemaining === prevDurationRef.current) {
-        return newDuration;
-      }
-      return prevRemaining;
-    });
-    prevDurationRef.current = newDuration;
+    if (session.current || isRunning || pausedMs.current) return;
+    const seconds = getDurationForMode(timerMode);
+    setTotalSeconds(seconds);
+    setRemainingSeconds(seconds);
   }, [getDurationForMode, timerMode]);
 
-  // Đồng bộ trạng thái chạy ra ngoài để ẩn bớt nút phân tâm
   useEffect(() => {
     setIsFocusRunning(isRunning && timerMode === 'focus');
   }, [isRunning, timerMode, setIsFocusRunning]);
 
-  // Xử lý khi hết giờ
-  const handleTimerComplete = useCallback(() => {
-    soundManager.playPomodoroComplete();
-    setIsShaking(true);
-    setTimeout(() => setIsShaking(false), 1000); // Lắc trong 1s để tạo cảm giác "Done!"
-
-    if (timerMode === 'focus') {
-      setSessionCountToday((prev) => prev + 1);
-      // Tự động kích hoạt cơ chế nhận thưởng Gacha
-      onCompletePomodoro();
-    } else {
-      // Hết giờ nghỉ ngơi/đọc sách -> quay lại chế độ tập trung
-      setTimerMode('focus');
-      const focusSecs = (pomodoroSettings.focusDuration || 20) * 60;
-      setTotalSeconds(focusSecs);
-      setRemainingSeconds(focusSecs);
-    }
-  }, [timerMode, onCompletePomodoro, pomodoroSettings.focusDuration]);
-
-  // Xử lý đếm ngược thời gian (được tối ưu hóa, không lạm dụng state trigger re-render ồ ạt)
   useEffect(() => {
-    if (isRunning) {
-      timerRef.current = setInterval(() => {
-        setRemainingSeconds((prev) => {
-          if (prev <= 1) {
-            // Đã hoàn thành đếm ngược!
-            clearInterval(timerRef.current!);
-            setIsRunning(false);
-            handleTimerComplete();
-            return 0;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-    } else {
-      if (timerRef.current) {
-        clearInterval(timerRef.current);
+    if (!isRunning) return;
+    const tick = () => {
+      if (!deadline.current) return;
+      const seconds = Math.max(0, Math.ceil((deadline.current - Date.now()) / 1000));
+      setRemainingSeconds(seconds);
+      if (seconds) return;
+      deadline.current = 0;
+      setIsRunning(false);
+      soundManager.playPomodoroComplete();
+      const completed = session.current;
+      session.current = null;
+      if (completed) onCompletePomodoro(completed);
+      else {
+        setTimerMode('focus');
+        const focusSeconds = getDurationForMode('focus');
+        setTotalSeconds(focusSeconds);
+        setRemainingSeconds(focusSeconds);
       }
-    }
-
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
     };
-  }, [isRunning, handleTimerComplete]);
+    const interval = window.setInterval(tick, 250);
+    window.addEventListener('focus', tick);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', tick);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [isRunning, onCompletePomodoro, getDurationForMode]);
 
-  const toggleStartPause = useCallback(() => {
+  const toggleStartPause = () => {
     soundManager.playClick();
-    if (remainingSeconds === 0) {
-      setRemainingSeconds(totalSeconds);
+    if (isRunning) {
+      if (deadline.current <= Date.now()) return;
+      pausedMs.current = deadline.current - Date.now();
+      deadline.current = 0;
+      setIsRunning(false);
+      return;
     }
-    setIsRunning(prev => !prev);
-  }, [remainingSeconds, totalSeconds]);
+    const seconds = pausedMs.current ? totalSeconds : getDurationForMode(timerMode);
+    if (timerMode === 'focus' && !session.current) {
+      onStartFocus();
+      sessionTask.current = activeTask;
+      session.current = { id: crypto.randomUUID(), taskId: activeTask?.id ?? null, minutes: seconds / 60 };
+    }
+    const duration = pausedMs.current || seconds * 1000;
+    pausedMs.current = 0;
+    deadline.current = Date.now() + duration;
+    setTotalSeconds(seconds);
+    setRemainingSeconds(Math.ceil(duration / 1000));
+    setIsRunning(true);
+  };
 
-  const handleReset = useCallback(() => {
-    soundManager.playClick();
-    setIsRunning(false);
-    setRemainingSeconds(totalSeconds);
-  }, [totalSeconds]);
-
-  const switchMode = useCallback((mode: 'focus' | 'short_break' | 'reading_break') => {
-    soundManager.playClick();
+  const switchMode = (mode: typeof timerMode) => {
+    if (session.current) onCancelPomodoro();
+    session.current = null;
+    deadline.current = 0;
+    pausedMs.current = 0;
     setIsRunning(false);
     setTimerMode(mode);
-    const secs = getDurationForMode(mode);
-    setTotalSeconds(secs);
-    setRemainingSeconds(secs);
-  }, [getDurationForMode]);
+    const seconds = getDurationForMode(mode);
+    setTotalSeconds(seconds);
+    setRemainingSeconds(seconds);
+  };
+  const handleReset = () => switchMode(timerMode);
+
+  const lastBreak = useRef(breakRequest);
+  useEffect(() => {
+    if (lastBreak.current === breakRequest) return;
+    lastBreak.current = breakRequest;
+    if (session.current) return;
+    pausedMs.current = 0;
+    const seconds = getDurationForMode('short_break');
+    setTimerMode('short_break');
+    setTotalSeconds(seconds);
+    setRemainingSeconds(seconds);
+    deadline.current = Date.now() + seconds * 1000;
+    setIsRunning(true);
+  }, [breakRequest, getDurationForMode]);
+
+  const shownTask = session.current ? sessionTask.current : activeTask;
 
   // Tính toán phút & giây hiển thị
   const minutes = Math.floor(remainingSeconds / 60);
@@ -137,7 +153,7 @@ export const PomodoroTimer: React.FC<PomodoroTimerProps> = React.memo(({
   const strokeDashoffset = 100 - progressPercent;
 
   return (
-    <div className={`relative flex flex-col items-center justify-between p-6 sm:p-8 pb-6 sm:pb-7 bg-[#111118] border border-slate-800/80 rounded-3xl shadow-xl backdrop-blur-xl transition-all duration-300 overflow-hidden w-full h-full ${isShaking ? 'animate-bounce border-orange-500 shadow-[0_0_30px_rgba(249,115,22,0.4)]' : ''}`}>
+    <div className={`relative flex flex-col items-center justify-between p-4 sm:p-5 focus-panel border border-slate-700 rounded-2xl shadow-xl backdrop-blur-xl overflow-hidden w-full h-full`}>
       {/* Top Bento Linear Progress Bar */}
       <div className="absolute top-0 left-0 w-full h-1.5 bg-slate-800/80">
         <div
@@ -163,7 +179,7 @@ export const PomodoroTimer: React.FC<PomodoroTimerProps> = React.memo(({
 
       {/* Mode Switches & Quick Duration Settings */}
       <div className="w-full flex flex-col items-center gap-3 z-10 mb-2">
-        {!isFocusRunning ? (
+        {!zen && !isFocusRunning ? (
           <div className="flex flex-wrap items-center justify-center gap-1.5 p-1 bg-[#16161e] border border-slate-800 rounded-full text-xs transition-all">
             <button
               id="timer-mode-focus-btn"
@@ -208,26 +224,27 @@ export const PomodoroTimer: React.FC<PomodoroTimerProps> = React.memo(({
                 }}
                 className="p-1.5 rounded-full text-slate-400 hover:text-white hover:bg-slate-800 transition-all ml-0.5"
                 title="Cài đặt thời gian Pomodoro và Phần thưởng"
+                aria-label="Cài đặt thời gian"
               >
                 <Sliders className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
-        ) : (
+         ) : !zen ? (
           <div className="flex items-center gap-2 px-4 py-1.5 rounded-full bg-orange-500/10 border border-orange-500/30 text-orange-400 text-xs">
             <span className="w-2 h-2 rounded-full bg-orange-500 shadow-[0_0_8px_rgba(249,115,22,0.8)]" />
             <span className="font-bold tracking-wide">
-              ĐANG TẬP TRUNG CHUYÊN SÂU ({pomodoroSettings.focusDuration || 20} PHÚT)
+              ĐANG TẬP TRUNG ({totalSeconds / 60} PHÚT)
             </span>
           </div>
-        )}
+        ) : null}
 
         {/* Selected Task Bento Chip */}
-        {activeTask ? (
+        {shownTask ? (
           <div className="w-full max-w-sm px-4 py-2 rounded-full bg-[#16161e] border border-slate-800 flex items-center justify-between text-xs text-slate-200 shadow-sm">
             <div className="flex items-center gap-2 truncate">
               <CheckCircle2 className="w-4 h-4 text-orange-400 shrink-0" />
-              <span className="truncate font-medium">{activeTask.text}</span>
+              <span className="truncate font-medium">{shownTask.text}</span>
             </div>
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-500/10 text-orange-400 border border-orange-500/20 shrink-0 ml-2">
               Focus
@@ -235,13 +252,13 @@ export const PomodoroTimer: React.FC<PomodoroTimerProps> = React.memo(({
           </div>
         ) : (
           <div className="text-[11px] text-slate-500">
-            Chọn một mục tiêu bên trái để tập trung
+            Chọn một task trong danh sách để gắn vào phiên
           </div>
         )}
       </div>
 
       {/* Center Circular & Huge Monospace Number Display */}
-      <div className="relative w-64 h-64 sm:w-72 sm:h-72 flex items-center justify-center my-4 select-none z-10">
+      <div className="relative size-48 sm:size-52 flex items-center justify-center my-4 select-none z-10">
         <svg className="w-full h-full transform -rotate-90" viewBox="0 0 100 100">
           {/* Background circle track */}
           <circle
@@ -270,7 +287,7 @@ export const PomodoroTimer: React.FC<PomodoroTimerProps> = React.memo(({
 
         {/* Center Digital Clock Display */}
         <div className="absolute flex flex-col items-center justify-center text-center">
-          <span className="font-mono text-5xl sm:text-6xl lg:text-7xl font-black tracking-tight text-white drop-shadow-[0_0_20px_rgba(249,115,22,0.15)]">
+          <span className="font-mono tabular-nums text-5xl sm:text-6xl lg:text-7xl font-black tracking-tight text-white drop-shadow-[0_0_20px_rgba(249,115,22,0.15)]">
             {formattedTime}
           </span>
           <span className="text-[11px] font-bold text-slate-400 mt-1 tracking-wider uppercase bg-[#16161e] border border-slate-800 px-3 py-0.5 rounded-full">
@@ -287,7 +304,7 @@ export const PomodoroTimer: React.FC<PomodoroTimerProps> = React.memo(({
           className={`flex items-center gap-2.5 px-8 py-3.5 rounded-full font-bold text-sm sm:text-base transition-all transform active:scale-95 shadow-lg ${
             isRunning
               ? 'bg-amber-500 hover:bg-amber-600 text-black shadow-amber-500/25'
-              : 'bg-orange-500 hover:bg-orange-600 text-white shadow-orange-500/25'
+              : 'focus-start shadow-orange-500/25'
           }`}
         >
           {isRunning ? (
@@ -298,18 +315,19 @@ export const PomodoroTimer: React.FC<PomodoroTimerProps> = React.memo(({
           ) : (
             <>
               <Play className="w-4 h-4 fill-current" />
-              <span>{remainingSeconds < totalSeconds ? 'Tiếp tục' : `Bắt đầu ${Math.ceil(totalSeconds / 60)} phút`}</span>
+              <span>{remainingSeconds > 0 && remainingSeconds < totalSeconds ? 'Tiếp tục' : `Bắt đầu ${Math.ceil(totalSeconds / 60)} phút`}</span>
             </>
           )}
         </button>
 
         {/* Reset Button */}
-        {!isFocusRunning && (
+        {(!isFocusRunning || zen) && (
           <button
             id="pomodoro-reset-btn"
             onClick={handleReset}
             className="w-12 h-12 rounded-full bg-[#16161e] hover:bg-slate-800 text-slate-300 border border-slate-800 hover:border-slate-700 transition-all active:scale-95 flex items-center justify-center shadow-md"
             title="Đặt lại thời gian"
+            aria-label="Đặt lại thời gian"
           >
             <RotateCcw className="w-4 h-4" />
           </button>
@@ -317,7 +335,7 @@ export const PomodoroTimer: React.FC<PomodoroTimerProps> = React.memo(({
       </div>
 
       {/* Bento Bottom Stats Pills */}
-      <div className="flex flex-wrap items-center justify-center gap-2 sm:gap-3 mt-6 z-10 text-xs">
+      <div className={zen ? "hidden" : "flex flex-wrap items-center justify-center gap-2 mt-4 z-10 text-xs"}>
         <div className="flex items-center gap-1.5 bg-[#16161e] border border-slate-800 px-3 py-1.5 rounded-full text-slate-300">
           <Flame className="w-3.5 h-3.5 text-orange-500" />
           <span>Hôm nay: <strong className="text-white">{sessionCountToday}</strong> phiên</span>

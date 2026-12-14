@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "TFocus",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "com.toanfocus.app",
   "build": {
     "frontendDist": "../dist",
@@ -16,6 +16,7 @@
         "width": 800,
         "height": 600,
         "resizable": true,
+        "dragDropEnabled": false,
         "fullscreen": false
       }
     ],
